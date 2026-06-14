@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <title>Socket.IO chat</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div>
+        <div class="game-container">
+            <div class="homepage">
+                <div class="background-glow">
+
+                </div>
+
+                <div class="hero-card">
+                    <div class="logo-section">
+                        <span class="badge">🎵 Multiplayer Party Game</span>
+                        <h1>BlindTest en direct</h1>
+                        <p>
+                            Chante. Devine. Gagne.
+                            Crée une room et joue avec tes amis en temps réel.
+                        </p>
+                    </div>
+
+                    <div class="menu-grid">
+                        <a href="/create_game.html" class="menu-card primary">
+                            <span class="icon">🎮</span>
+                            <div>
+                                <h2>Créer une partie</h2>
+                                <p>Lance une room et invite tes amis.</p>
+                            </div>
+                        </a>
+
+                        <a href="/join_game.html" class="menu-card">
+                            <span class="icon">🚪</span>
+                            <div>
+                                <h2>Rejoindre une partie</h2>
+                                <p>Entre un code et rejoins la room.</p>
+                            </div>
+                        </a>
+
+                        <a href="/list_games.html" class="menu-card">
+                            <span class="icon">🌍</span>
+                            <div>
+                                <h2>Liste des parties</h2>
+                                <p>Découvre les rooms publiques.</p>
+                            </div>
+                        </a>
+
+                        <a href="/rules.html" class="menu-card">
+                            <span class="icon">📖</span>
+                            <div>
+                                <h2>Comment jouer</h2>
+                                <p>Lis les règles du jeu rapidement.</p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- <script src="/socket.io/socket.io.js"></script>
+    <script>
+
+        // se connecter au serveur socket.io
+        const socket = io();
+
+        // demander un nom d'utilisateur ( faire une fonction plus tard )
+        let username = 'ced';
+        // if (!username) {
+        //     while (!username) {
+        //         username = prompt("Enter your username:");
+        //     }
+        // }
+        socket.emit('user:join', username);
+
+        // recuperer les elements du DOM
+        const form = document.getElementById('form');
+        const input = document.getElementById('input');
+        const messages = document.getElementById('messages');
+
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (input.value) {
+                socket.emit('chat:message', input.value);
+                input.value = '';
+            }
+        });
+
+        // ecouter les messages du serveur
+        socket.on('chat:message', (data) => {
+            const item = document.createElement('li');
+            // const usernameCapitalized = data.username.charAt(0).toUpperCase() + data.username.slice(1);
+            item.textContent = `${username} : ${data.msg}`;
+            messages.appendChild(item);
+            window.scrollTo(0, document.body.scrollHeight);
+        });
+    </script> -->
+</body>
+
+</html>

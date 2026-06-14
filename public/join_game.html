@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rejoindre une partie</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+    <div class="join-page">
+
+        <div class="background-glow"></div>
+
+        <div class="join-card">
+
+            <div class="join-header">
+                <span class="badge">🎵 Multiplayer Room</span>
+
+                <h1>Rejoindre une partie</h1>
+
+                <p>
+                    Entre le code de la room pour rejoindre tes amis.
+                </p>
+            </div>
+
+            <form class="join-form">
+
+                <div class="input-group">
+                    <label for="username">Pseudo</label>
+
+                    <input type="text" id="username" placeholder="Ex: Cedric" autocomplete="off" />
+                </div>
+
+                <div class="input-group">
+                    <label for="room-code">Code de la room</label>
+
+                    <input type="text" id="room-code" placeholder="Ex: ABCD" maxlength="6" autocomplete="off" />
+                </div>
+
+                <button type="submit" class="join-btn">
+                    Rejoindre la partie
+                </button>
+
+            </form>
+
+            <a href="/" class="back-link">
+                ← Retour à l'accueil
+            </a>
+
+        </div>
+
+    </div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+
+        const socket = io();
+
+        const form = document.querySelector('.join-form');
+        const usernameInput = document.getElementById('username');
+        const roomCodeInput = document.getElementById('room-code');
+        const submitButton = document.querySelector('.join-btn');
+        const params = new URLSearchParams(window.location.search);
+        const codeFromUrl = (params.get('code') || '').trim().toUpperCase();
+
+        if (codeFromUrl) {
+            roomCodeInput.value = codeFromUrl;
+        }
+
+        const savedUsername = (localStorage.getItem('username') || '').trim();
+
+        if (savedUsername) {
+            usernameInput.value = savedUsername;
+        }
+
+        const errorMessage = document.createElement('p');
+        errorMessage.style.color = '#fecaca';
+        errorMessage.style.marginTop = '1rem';
+        errorMessage.style.textAlign = 'center';
+        form.after(errorMessage);
+
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const username = usernameInput.value.trim();
+            const roomCode = roomCodeInput.value.trim().toUpperCase();
+
+            errorMessage.textContent = '';
+
+            if (!username || !roomCode) {
+                errorMessage.textContent = 'Entre un pseudo et un code de room.';
+                return;
+            }
+
+            submitButton.disabled = true;
+            submitButton.textContent = 'Connexion...';
+
+            socket.emit('room:join', {
+                username,
+                roomCode
+            });
+        });
+
+        socket.on('room:joined', (roomCode) => {
+            localStorage.setItem('username', usernameInput.value.trim());
+            window.location.href = `/room.html?code=${roomCode}`;
+        });
+
+        socket.on('room:error', (message) => {
+            submitButton.disabled = false;
+            submitButton.textContent = 'Rejoindre la partie';
+            errorMessage.textContent = message;
+        });
+
+    </script>
+
+</body>
+
+</html>

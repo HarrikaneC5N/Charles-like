@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Liste des parties</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+    <div class="games-page">
+        <div class="background-glow"></div>
+
+        <div class="games-card">
+            <div class="games-header">
+                <span class="badge">Public Rooms</span>
+                <h1>Liste des parties</h1>
+                <p>Rejoins une room publique en un clic.</p>
+            </div>
+
+            <div class="games-list" id="games-list"></div>
+
+            <p id="games-message" role="status"></p>
+
+            <a href="/" class="back-link">
+                &larr; Retour à l'accueil
+            </a>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const gamesList = document.getElementById('games-list');
+        const gamesMessage = document.getElementById('games-message');
+
+        gamesMessage.style.color = '#cbd5e1';
+        gamesMessage.style.textAlign = 'center';
+
+        function requestPublicRooms() {
+            socket.emit('rooms:list');
+        }
+
+        function formatRoundLimit(roundLimit) {
+            if (roundLimit === 'infinite') {
+                return 'Sans limite';
+            }
+
+            return roundLimit
+                ? `${roundLimit} manches`
+                : 'Manches non définies';
+        }
+
+        function openJoinPage(roomCode) {
+            window.location.href =
+                `/join_game.html?code=${encodeURIComponent(roomCode)}`;
+        }
+
+        function renderPublicRooms(rooms) {
+            gamesList.replaceChildren();
+            gamesMessage.textContent = '';
+
+            if (!Array.isArray(rooms) || rooms.length === 0) {
+                gamesMessage.textContent =
+                    'Aucune partie publique disponible pour le moment.';
+                return;
+            }
+
+            rooms.forEach((room) => {
+                if (!room || !room.code) {
+                    return;
+                }
+
+                const gameRoom = document.createElement('div');
+                gameRoom.className = 'game-room';
+
+                const roomInfo = document.createElement('div');
+                roomInfo.className = 'room-info';
+
+                const roomName = document.createElement('h2');
+                roomName.textContent = room.roomName || 'Partie sans nom';
+
+                const roomCode = document.createElement('p');
+                roomCode.textContent = `Code : ${room.code}`;
+
+                const roundLimit = document.createElement('p');
+                roundLimit.textContent = formatRoundLimit(room.roundLimit);
+
+                roomInfo.append(roomName, roomCode, roundLimit);
+
+                if (room.hostName) {
+                    const hostName = document.createElement('p');
+                    hostName.textContent = `Hôte : ${room.hostName}`;
+                    roomInfo.appendChild(hostName);
+                }
+
+                const roomMeta = document.createElement('div');
+                roomMeta.className = 'room-meta';
+
+                const playersCount = document.createElement('span');
+                playersCount.className = 'players-count';
+                const count = Number.isInteger(room.playersCount)
+                    ? room.playersCount
+                    : 0;
+                playersCount.textContent =
+                    `${count} joueur${count > 1 ? 's' : ''}`;
+
+                const joinButton = document.createElement('button');
+                joinButton.type = 'button';
+                joinButton.textContent = 'Rejoindre';
+                joinButton.addEventListener('click', () => {
+                    openJoinPage(room.code);
+                });
+
+                roomMeta.append(playersCount, joinButton);
+                gameRoom.append(roomInfo, roomMeta);
+                gamesList.appendChild(gameRoom);
+            });
+
+            if (!gamesList.children.length) {
+                gamesMessage.textContent =
+                    'Aucune partie publique disponible pour le moment.';
+            }
+        }
+
+        socket.on('connect', requestPublicRooms);
+        socket.on('rooms:list', renderPublicRooms);
+        socket.on('rooms:updated', requestPublicRooms);
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Room</title>
+
+    <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+
+    <div class="room-page">
+
+        <div class="background-glow"></div>
+
+        <div class="room-card">
+
+            <!-- HEADER -->
+
+            <header class="room-header">
+
+                <div>
+
+                    <span class="badge">
+                        🎵 Multiplayer Room
+                    </span>
+
+                    <h1 id="room-title">
+                        Blind Test Room
+                    </h1>
+
+                    <p>
+                        Code de la room :
+                        <strong id="room-code">
+                            ----
+                        </strong>
+                    </p>
+
+                </div>
+
+                <button class="copy-btn" id="copy-room-code" type="button">
+                    Copier le code
+                </button>
+
+            </header>
+
+            <!-- CONTENT -->
+
+            <section class="room-content">
+
+                <!-- PLAYERS -->
+
+                <div class="players-panel">
+
+                    <h2>
+                        Joueurs connectés
+                    </h2>
+
+                    <ul id="players-list" class="players-list">
+
+                        <!-- Joueurs injectés en JS -->
+
+                    </ul>
+
+                </div>
+
+                <!-- GAME -->
+
+                <div class="game-panel">
+
+                    <h2>
+                        Lobby
+                    </h2>
+
+                    <p class="game-status">
+                        En attente du lancement de la partie.
+                    </p>
+
+                    <div class="game-settings">
+
+                        <div class="setting-card">
+                            <span>
+                                🎯 Rounds
+                            </span>
+
+                            <strong id="round-limit">
+                                10
+                            </strong>
+                        </div>
+
+                        <div class="setting-card">
+                            <span>
+                                👑 Host
+                            </span>
+
+                            <strong id="host-name">
+
+                            </strong>
+                        </div>
+
+                    </div>
+
+                    <button class="start-btn" id="start-game-btn" type="button">
+                        Lancer la partie
+                    </button>
+
+                </div>
+
+            </section>
+
+
+
+            <!-- FOOTER -->
+
+            <a href="/" class="back-link">
+                ← Quitter la room
+            </a>
+
+        </div>
+
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+
+    <script>
+
+        const socket = io();
+
+        // récupérer le code depuis l'URL
+        const params = new URLSearchParams(
+            window.location.search
+        );
+
+        const roomTitle = document.getElementById('room-title');
+        const roomCode = (params.get('code') || '').trim().toUpperCase();
+        roomTitle.textContent = roomCode ? `Room ${roomCode}` : 'Room introuvable';
+
+        // récupérer le username stocké
+        const username =
+            localStorage.getItem('username');
+
+        const gameStatus = document.querySelector('.game-status');
+        const backLink = document.querySelector('.back-link');
+
+        function showRoomError(message) {
+            gameStatus.textContent = message;
+            gameStatus.style.color = '#fecaca';
+        }
+
+        // rejoindre automatiquement la room
+        if (username && roomCode) {
+            socket.emit('room:join', {
+                username,
+                roomCode
+            });
+        } else {
+            showRoomError('Pseudo ou code de room manquant. Reviens par la page rejoindre.');
+        }
+
+        // afficher le code dans le HTML
+        document.getElementById('room-code')
+            .textContent = roomCode || '----';
+
+        // bouton copier
+        const copyBtn =
+            document.getElementById('copy-room-code');
+
+        copyBtn.addEventListener('click', async () => {
+
+            if (!roomCode) {
+                return;
+            }
+
+            await navigator.clipboard.writeText(roomCode);
+
+            copyBtn.textContent = 'Copié !';
+
+            setTimeout(() => {
+                copyBtn.textContent = 'Copier le code';
+            }, 2000);
+
+        });
+
+        // liste des joueurs
+        const playersList =
+            document.getElementById('players-list');
+
+        socket.on('room:players', (players) => {
+
+            playersList.innerHTML = '';
+
+            players.forEach((player) => {
+
+                const li = document.createElement('li');
+
+                li.textContent =
+                    `${player.username} - ${player.score} pts`;
+
+                playersList.appendChild(li);
+
+            });
+
+        });
+
+        backLink.addEventListener('click', () => {
+            socket.emit('room:leave');
+        });
+
+        // erreurs room
+        socket.on('room:error', (message) => {
+            showRoomError(message);
+        });
+
+    </script>
+
+</body>
+
+</html>

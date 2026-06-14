@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Créer une partie</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body>
+    <div class="create-page">
+
+        <div class="background-glow"></div>
+
+        <div class="create-card">
+
+            <div class="create-header">
+                <span class="badge">🎮 Host a Multiplayer Game</span>
+
+                <h1>Créer une partie</h1>
+
+                <p>
+                    Configure ta room et invite tes amis à jouer.
+                </p>
+            </div>
+
+            <form class="create-form">
+
+                <div class="input-group">
+                    <label for="username">Pseudo</label>
+
+                    <input type="text" id="username" placeholder="Ex: Cedric" autocomplete="off" />
+                </div>
+
+                <div class="input-group">
+                    <label for="room-name">Nom de la room</label>
+
+                    <input type="text" id="room-name" placeholder="Ex: Soirée Blind Test" autocomplete="off" />
+                </div>
+
+                <div class="input-group">
+                    <label for="round-limit">
+                        Nombre de rounds
+                    </label>
+
+                    <select id="round-limit">
+
+                        <option value="10">
+                            10 rounds
+                        </option>
+
+                        <option value="15">
+                            15 rounds
+                        </option>
+
+                        <option value="20">
+                            20 rounds
+                        </option>
+
+                        <option value="25">
+                            25 rounds
+                        </option>
+
+                        <option value="infinite">
+                            Sans limite
+                        </option>
+
+                    </select>
+                </div>
+
+                <div class="checkbox-group">
+
+                    <label class="checkbox-card">
+
+                        <input type="checkbox" id="public-room" />
+
+                        <span>
+                            Room publique
+                        </span>
+
+                    </label>
+
+                </div>
+
+                <button type="submit" class="create-btn">
+                    Créer la partie
+                </button>
+
+            </form>
+
+            <a href="/" class="back-link">
+                ← Retour à l'accueil
+            </a>
+
+        </div>
+
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+
+        const socket = io();
+
+        // recuperer les elements du formulaire et de la liste des messages
+        const form = document.querySelector('.create-form');
+        const usernameInput = document.getElementById('username');
+        const roomNameInput = document.getElementById('room-name');
+        const roundLimitSelect = document.getElementById('round-limit');
+        const publicRoomCheckbox = document.getElementById('public-room');
+        const submitButton = document.querySelector('.create-btn');
+
+        const errorMessage = document.createElement('p');
+        errorMessage.style.color = '#fecaca';
+        errorMessage.style.marginTop = '1rem';
+        errorMessage.style.textAlign = 'center';
+        form.after(errorMessage);
+
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+
+            const username = usernameInput.value.trim();
+            const roomName = roomNameInput.value.trim();
+            const roundLimit = roundLimitSelect.value;
+
+            errorMessage.textContent = '';
+
+            if (!username) {
+                errorMessage.textContent = 'Entre un pseudo avant de créer la partie.';
+                return;
+            }
+            // verif de chaque champ du formulaire
+            if (!roomName) {
+                errorMessage.textContent = 'Entre un nom de room avant de créer la partie.';
+                return;
+            }
+            // si pas selectionné on mets 10 par defaut
+            if (!roundLimitSelect.value) {
+                roundLimitSelect.value = '10';
+            }
+
+            submitButton.disabled = true;
+            submitButton.textContent = 'Création...';
+
+            socket.emit('room:create', {
+                username,
+                roomName,
+                roundLimit: roundLimit,
+                isPublic: publicRoomCheckbox.checked
+            });
+        });
+
+        socket.on('room:created', (roomCode) => {
+            localStorage.setItem('username', usernameInput.value.trim());
+            window.location.href = `/room.html?code=${roomCode}`;
+        });
+
+        socket.on('room:error', (message) => {
+            submitButton.disabled = false;
+            submitButton.textContent = 'Créer la partie';
+            errorMessage.textContent = message;
+        });
+
+    </script>
+</body>
+
+</html>
