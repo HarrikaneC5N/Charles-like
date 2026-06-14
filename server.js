@@ -1,5 +1,6 @@
 import express from 'express';
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Server } from 'socket.io';
@@ -9,9 +10,13 @@ const server = createServer(app);
 const io = new Server(server);
 const rooms = {};
 const emptyRoomTimers = {};
+const port = Number(process.env.PORT) || 3000;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const allowedRoundLimits = ['10', '15', '20', '25', 'infinite'];
+const gameCards = JSON.parse(
+    readFileSync(join(__dirname, 'data', 'game-cards.json'), 'utf8')
+);
 
 app.use(express.static(join(__dirname, 'public')));
 
@@ -65,11 +70,157 @@ function sendRoomPlayers(roomCode) {
     );
 }
 
+function shuffleItems(items) {
+    const shuffled = [...items];
+
+    for (let i = shuffled.length - 1; i > 0; i--) {
+        const randomIndex = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[randomIndex]] = [
+            shuffled[randomIndex],
+            shuffled[i]
+        ];
+    }
+
+    return shuffled;
+}
+
+function getRandomItem(items) {
+    return items[Math.floor(Math.random() * items.length)];
+}
+
+function getRandomItems(items, count) {
+    return shuffleItems(items).slice(0, count);
+}
+
+function buildPublicGameState(room) {
+    const currentSinger = room.players.find(
+        player => player.id === room.game.currentSingerId
+    );
+
+    return {
+        status: room.game.status,
+        roomName: room.roomName,
+        hostId: room.hostId,
+        currentRound: room.game.currentRound,
+        roundLimit: room.game.roundLimit,
+        currentSingerId: room.game.currentSingerId,
+        currentSingerName: currentSinger?.username || '',
+        players: room.players.map((player) => ({
+            id: player.id,
+            username: player.username,
+            score: player.score || 0,
+        })),
+    };
+}
+
+function sendGameState(roomCode) {
+    const room = rooms[roomCode];
+
+    if (!room) {
+        return;
+    }
+
+    io.to(roomCode).emit('game:state', buildPublicGameState(room));
+}
+
+function sendPrivateCard(socketId, room) {
+    if (!socketId || !room.game.currentCard) {
+        return;
+    }
+
+    io.to(socketId).emit('game:private-card', room.game.currentCard);
+}
+
+function finishGame(roomCode, message = '') {
+    const room = rooms[roomCode];
+
+    if (!room || room.game.status === 'finished') {
+        return;
+    }
+
+    room.status = 'finished';
+    room.game.status = 'finished';
+    room.game.currentSingerId = null;
+    room.game.currentCard = null;
+
+    const ranking = [...room.players]
+        .sort((a, b) => b.score - a.score)
+        .map((player) => ({
+            id: player.id,
+            username: player.username,
+            score: player.score,
+        }));
+
+    sendGameState(roomCode);
+    io.to(roomCode).emit('game:finished', {
+        status: 'finished',
+        message,
+        winner: ranking[0] || null,
+        ranking,
+    });
+    notifyPublicRoomsUpdated();
+}
+
+function startNextTurn(roomCode) {
+    const room = rooms[roomCode];
+
+    if (!room || room.game.status !== 'playing') {
+        return;
+    }
+
+    if (room.players.length < 2) {
+        finishGame(
+            roomCode,
+            'La partie est terminée car il reste moins de deux joueurs.'
+        );
+        return;
+    }
+
+    const activePlayerIds = new Set(
+        room.players.map(player => player.id)
+    );
+
+    room.game.turnOrder = room.game.turnOrder.filter(
+        playerId => activePlayerIds.has(playerId)
+    );
+
+    if (room.game.turnOrder.length === 0) {
+        finishGame(roomCode, 'Aucun joueur disponible.');
+        return;
+    }
+
+    const roundLimit = room.game.roundLimit === 'infinite'
+        ? Infinity
+        : Number(room.game.roundLimit);
+
+    if (room.game.currentRound >= roundLimit) {
+        finishGame(roomCode);
+        return;
+    }
+
+    room.game.currentTurnIndex %= room.game.turnOrder.length;
+
+    const singerId =
+        room.game.turnOrder[room.game.currentTurnIndex];
+
+    room.game.currentTurnIndex =
+        (room.game.currentTurnIndex + 1)
+        % room.game.turnOrder.length;
+    room.game.currentRound += 1;
+    room.game.currentSingerId = singerId;
+    room.game.currentCard = {
+        melody: getRandomItem(gameCards.songTitles),
+        lyricsOptions: getRandomItems(gameCards.lyricsCards, 3),
+    };
+
+    sendGameState(roomCode);
+    sendPrivateCard(singerId, room);
+}
+
 function getPublicRooms() {
     return Object.values(rooms)
         .filter((room) => {
-            const isWaiting = !Object.hasOwn(room, 'status')
-                || room.status === 'waiting';
+            const isWaiting = room.status === 'waiting';
 
             return room.isPublic === true
                 && isWaiting
@@ -174,7 +325,11 @@ io.on('connection', (socket) => {
 
             isPublic,
 
+            status: 'waiting',
+
             hostId: socket.id,
+
+            hostUsername: username,
 
             players: [
                 {
@@ -182,7 +337,17 @@ io.on('connection', (socket) => {
                     username,
                     score: 0,
                 }
-            ]
+            ],
+
+            game: {
+                status: 'waiting',
+                currentRound: 0,
+                roundLimit,
+                turnOrder: [],
+                currentTurnIndex: 0,
+                currentSingerId: null,
+                currentCard: null,
+            }
         };
 
         socket.emit('room:created', roomCode);
@@ -233,6 +398,17 @@ io.on('connection', (socket) => {
         socket.username = username;
         socket.currentRoom = roomCode;
 
+        if (
+            !rooms[roomCode].hostId
+            && (
+                rooms[roomCode].hostUsername === username
+                || rooms[roomCode].players.length === 0
+            )
+        ) {
+            rooms[roomCode].hostId = socket.id;
+            rooms[roomCode].hostUsername = username;
+        }
+
         const alreadyInRoom = rooms[roomCode].players.some(
             player => player.id === socket.id
         );
@@ -247,7 +423,123 @@ io.on('connection', (socket) => {
 
         socket.emit('room:joined', roomCode);
         sendRoomPlayers(roomCode);
+        sendGameState(roomCode);
+
+        if (
+            rooms[roomCode].game.currentSingerId === socket.id
+            && rooms[roomCode].game.currentCard
+        ) {
+            sendPrivateCard(socket.id, rooms[roomCode]);
+        }
+
         notifyPublicRoomsUpdated();
+    });
+
+    socket.on('game:start', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const room = rooms[roomCode];
+
+        if (!room) {
+            socket.emit('game:error', {
+                message: 'Room introuvable.'
+            });
+            return;
+        }
+
+        if (socket.currentRoom !== roomCode) {
+            socket.emit('game:error', {
+                message: 'Tu ne fais pas partie de cette room.'
+            });
+            return;
+        }
+
+        if (socket.id !== room.hostId) {
+            socket.emit('game:error', {
+                message: 'Seul le host peut lancer la partie.'
+            });
+            return;
+        }
+
+        if (room.game.status !== 'waiting') {
+            socket.emit('game:error', {
+                message: 'La partie a déjà été lancée.'
+            });
+            return;
+        }
+
+        if (room.players.length < 2) {
+            socket.emit('game:error', {
+                message: 'Il faut au moins deux joueurs pour commencer.'
+            });
+            return;
+        }
+
+        room.status = 'playing';
+        room.game.status = 'playing';
+        room.game.currentRound = 0;
+        room.game.currentTurnIndex = 0;
+        room.game.currentSingerId = null;
+        room.game.currentCard = null;
+        room.game.turnOrder = shuffleItems(
+            room.players.map(player => player.id)
+        );
+
+        notifyPublicRoomsUpdated();
+        startNextTurn(roomCode);
+    });
+
+    socket.on('game:award-point', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const winnerId = cleanText(data?.winnerId, 100);
+        const room = rooms[roomCode];
+
+        if (!room) {
+            socket.emit('game:error', {
+                message: 'Room introuvable.'
+            });
+            return;
+        }
+
+        if (room.game.status !== 'playing') {
+            socket.emit('game:error', {
+                message: 'La partie n’est pas en cours.'
+            });
+            return;
+        }
+
+        if (socket.id !== room.game.currentSingerId) {
+            socket.emit('game:error', {
+                message: 'Seul le chanteur actuel peut attribuer le point.'
+            });
+            return;
+        }
+
+        if (winnerId === room.game.currentSingerId) {
+            socket.emit('game:error', {
+                message: 'Le chanteur ne peut pas s’attribuer un point.'
+            });
+            return;
+        }
+
+        const winner = room.players.find(
+            player => player.id === winnerId
+        );
+
+        if (!winner) {
+            socket.emit('game:error', {
+                message: 'Le joueur sélectionné n’est plus dans la room.'
+            });
+            return;
+        }
+
+        winner.score += 1;
+        room.game.currentCard = null;
+        sendRoomPlayers(roomCode);
+        startNextTurn(roomCode);
     });
 
     socket.on('room:leave', () => {
@@ -257,25 +549,50 @@ io.on('connection', (socket) => {
             return;
         }
 
-        rooms[roomCode].players = rooms[roomCode].players.filter(
+        const room = rooms[roomCode];
+        const wasCurrentSinger =
+            room.game.currentSingerId === socket.id;
+
+        room.players = room.players.filter(
             player => player.id !== socket.id
+        );
+        room.game.turnOrder = room.game.turnOrder.filter(
+            playerId => playerId !== socket.id
         );
 
         socket.leave(roomCode);
         socket.currentRoom = null;
 
-        if (rooms[roomCode].players.length === 0) {
+        if (room.players.length === 0) {
             delete rooms[roomCode];
             cancelEmptyRoomDeletion(roomCode);
             notifyPublicRoomsUpdated();
             return;
         }
 
-        if (rooms[roomCode].hostId === socket.id) {
-            rooms[roomCode].hostId = rooms[roomCode].players[0].id;
+        if (room.hostId === socket.id) {
+            room.hostId = room.players[0].id;
+            room.hostUsername = room.players[0].username;
         }
 
         sendRoomPlayers(roomCode);
+
+        if (room.game.status === 'playing') {
+            if (room.players.length < 2) {
+                finishGame(
+                    roomCode,
+                    'La partie est terminée car il reste moins de deux joueurs.'
+                );
+            } else if (wasCurrentSinger) {
+                room.game.currentCard = null;
+                startNextTurn(roomCode);
+            } else {
+                sendGameState(roomCode);
+            }
+        } else {
+            sendGameState(roomCode);
+        }
+
         notifyPublicRoomsUpdated();
     });
 
@@ -283,19 +600,47 @@ io.on('connection', (socket) => {
         const roomCode = socket.currentRoom;
 
         if (roomCode && rooms[roomCode]) {
-            rooms[roomCode].players = rooms[roomCode].players.filter(
+            const room = rooms[roomCode];
+            const wasCurrentSinger =
+                room.game.currentSingerId === socket.id;
+
+            room.players = room.players.filter(
                 player => player.id !== socket.id
             );
+            room.game.turnOrder = room.game.turnOrder.filter(
+                playerId => playerId !== socket.id
+            );
 
-            if (rooms[roomCode].players.length === 0) {
+            if (room.players.length === 0) {
+                room.hostId = null;
+                room.game.currentSingerId = null;
+                room.game.currentCard = null;
                 scheduleEmptyRoomDeletion(roomCode);
                 notifyPublicRoomsUpdated();
             } else {
-                if (rooms[roomCode].hostId === socket.id) {
-                    rooms[roomCode].hostId = rooms[roomCode].players[0].id;
+                if (room.hostId === socket.id) {
+                    room.hostId = room.players[0].id;
+                    room.hostUsername = room.players[0].username;
                 }
 
                 sendRoomPlayers(roomCode);
+
+                if (room.game.status === 'playing') {
+                    if (room.players.length < 2) {
+                        finishGame(
+                            roomCode,
+                            'La partie est terminée car il reste moins de deux joueurs.'
+                        );
+                    } else if (wasCurrentSinger) {
+                        room.game.currentCard = null;
+                        startNextTurn(roomCode);
+                    } else {
+                        sendGameState(roomCode);
+                    }
+                } else {
+                    sendGameState(roomCode);
+                }
+
                 notifyPublicRoomsUpdated();
             }
         }
@@ -304,6 +649,6 @@ io.on('connection', (socket) => {
     });
 });
 
-server.listen(3000, () => {
-    console.log('server running at http://localhost:3000');
+server.listen(port, () => {
+    console.log(`server running at http://localhost:${port}`);
 });

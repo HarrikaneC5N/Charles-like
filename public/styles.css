@@ -1172,3 +1172,102 @@ select option {
 }
 
 /* ROOM PAGE END */
+
+.room-body {
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.room-body .room-page {
+    align-items: flex-start;
+}
+
+.game-settings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+}
+
+.setting-card,
+.private-game-card,
+.award-panel,
+.final-panel {
+    padding: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.setting-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.private-game-card,
+.award-panel,
+.final-panel {
+    margin-top: 1rem;
+}
+
+.private-game-card h3,
+.award-panel h3,
+.final-panel h3 {
+    margin-bottom: 1rem;
+}
+
+.lyrics-options {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.lyric-option {
+    padding: 1rem;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.lyric-option p {
+    margin-top: 0.5rem;
+    color: #dbe4f0;
+    line-height: 1.5;
+}
+
+.award-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.award-buttons button {
+    border: none;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    background: #6366f1;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.award-buttons button:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+.final-panel ol {
+    margin-top: 1rem;
+    padding-left: 1.5rem;
+}
+
+.final-panel li + li {
+    margin-top: 0.5rem;
+}
+
+@media (max-width: 600px) {
+    .game-settings {
+        grid-template-columns: 1fr;
+    }
+}

@@ -3,220 +3,358 @@
 
 <head>
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Room</title>
-
     <link rel="stylesheet" href="/styles.css">
 </head>
 
-<body>
-
+<body class="room-body">
     <div class="room-page">
-
         <div class="background-glow"></div>
 
         <div class="room-card">
-
-            <!-- HEADER -->
-
             <header class="room-header">
-
                 <div>
-
-                    <span class="badge">
-                        🎵 Multiplayer Room
-                    </span>
-
-                    <h1 id="room-title">
-                        Blind Test Room
-                    </h1>
-
+                    <span class="badge">Multiplayer Room</span>
+                    <h1 id="room-title">Blind Test Room</h1>
                     <p>
                         Code de la room :
-                        <strong id="room-code">
-                            ----
-                        </strong>
+                        <strong id="room-code">----</strong>
                     </p>
-
                 </div>
 
                 <button class="copy-btn" id="copy-room-code" type="button">
                     Copier le code
                 </button>
-
             </header>
 
-            <!-- CONTENT -->
-
             <section class="room-content">
-
-                <!-- PLAYERS -->
-
                 <div class="players-panel">
-
-                    <h2>
-                        Joueurs connectés
-                    </h2>
-
-                    <ul id="players-list" class="players-list">
-
-                        <!-- Joueurs injectés en JS -->
-
-                    </ul>
-
+                    <h2>Joueurs connectés</h2>
+                    <ul id="players-list" class="players-list"></ul>
                 </div>
 
-                <!-- GAME -->
-
                 <div class="game-panel">
+                    <h2 id="game-heading">Lobby</h2>
 
-                    <h2>
-                        Lobby
-                    </h2>
-
-                    <p class="game-status">
+                    <p class="game-status" id="game-status">
                         En attente du lancement de la partie.
                     </p>
 
                     <div class="game-settings">
-
                         <div class="setting-card">
-                            <span>
-                                🎯 Rounds
-                            </span>
-
-                            <strong id="round-limit">
-                                10
-                            </strong>
+                            <span>Manche</span>
+                            <strong id="round-progress">0 / 10</strong>
                         </div>
 
                         <div class="setting-card">
-                            <span>
-                                👑 Host
-                            </span>
-
-                            <strong id="host-name">
-
-                            </strong>
+                            <span>Host</span>
+                            <strong id="host-name">---</strong>
                         </div>
-
                     </div>
 
-                    <button class="start-btn" id="start-game-btn" type="button">
+                    <button
+                        class="start-btn"
+                        id="start-game-btn"
+                        type="button"
+                        hidden
+                    >
                         Lancer la partie
                     </button>
 
-                </div>
+                    <section id="private-card" class="private-game-card" hidden>
+                        <h3>Ta carte secrète</h3>
+                        <p id="melody-title"></p>
+                        <div id="lyrics-options" class="lyrics-options"></div>
+                    </section>
 
+                    <section id="award-panel" class="award-panel" hidden>
+                        <h3>Attribuer le point</h3>
+                        <div id="award-buttons" class="award-buttons"></div>
+                    </section>
+
+                    <section id="final-panel" class="final-panel" hidden>
+                        <h3>Partie terminée</h3>
+                        <p id="winner-message"></p>
+                        <ol id="final-ranking"></ol>
+                    </section>
+                </div>
             </section>
 
-
-
-            <!-- FOOTER -->
-
-            <a href="/" class="back-link">
-                ← Quitter la room
+            <a href="/" class="back-link" id="leave-room">
+                &larr; Quitter la room
             </a>
-
         </div>
-
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-
     <script>
-
         const socket = io();
-
-        // récupérer le code depuis l'URL
-        const params = new URLSearchParams(
-            window.location.search
-        );
+        const params = new URLSearchParams(window.location.search);
+        const roomCode = (params.get('code') || '').trim().toUpperCase();
+        const username = (localStorage.getItem('username') || '').trim();
 
         const roomTitle = document.getElementById('room-title');
-        const roomCode = (params.get('code') || '').trim().toUpperCase();
-        roomTitle.textContent = roomCode ? `Room ${roomCode}` : 'Room introuvable';
+        const roomCodeElement = document.getElementById('room-code');
+        const copyButton = document.getElementById('copy-room-code');
+        const leaveLink = document.getElementById('leave-room');
+        const playersList = document.getElementById('players-list');
+        const gameHeading = document.getElementById('game-heading');
+        const gameStatus = document.getElementById('game-status');
+        const roundProgress = document.getElementById('round-progress');
+        const hostName = document.getElementById('host-name');
+        const startButton = document.getElementById('start-game-btn');
+        const privateCard = document.getElementById('private-card');
+        const melodyTitle = document.getElementById('melody-title');
+        const lyricsOptions = document.getElementById('lyrics-options');
+        const awardPanel = document.getElementById('award-panel');
+        const awardButtons = document.getElementById('award-buttons');
+        const finalPanel = document.getElementById('final-panel');
+        const winnerMessage = document.getElementById('winner-message');
+        const finalRanking = document.getElementById('final-ranking');
 
-        // récupérer le username stocké
-        const username =
-            localStorage.getItem('username');
+        let currentGameState = null;
 
-        const gameStatus = document.querySelector('.game-status');
-        const backLink = document.querySelector('.back-link');
+        roomCodeElement.textContent = roomCode || '----';
+        roomTitle.textContent = roomCode
+            ? `Room ${roomCode}`
+            : 'Room introuvable';
 
-        function showRoomError(message) {
+        function showError(message) {
             gameStatus.textContent = message;
             gameStatus.style.color = '#fecaca';
         }
 
-        // rejoindre automatiquement la room
-        if (username && roomCode) {
+        function formatRoundLimit(roundLimit) {
+            return roundLimit === 'infinite' ? '∞' : roundLimit;
+        }
+
+        function renderPlayers(players) {
+            playersList.replaceChildren();
+
+            players.forEach((player) => {
+                const item = document.createElement('li');
+                item.textContent =
+                    `${player.username} - ${player.score || 0} pts`;
+                playersList.appendChild(item);
+            });
+        }
+
+        function hidePrivateControls() {
+            privateCard.hidden = true;
+            awardPanel.hidden = true;
+            melodyTitle.textContent = '';
+            lyricsOptions.replaceChildren();
+            awardButtons.replaceChildren();
+        }
+
+        function renderGameState(state) {
+            currentGameState = state;
+            gameStatus.style.color = '';
+            const players = Array.isArray(state.players)
+                ? state.players
+                : [];
+
+            if (state.roomName) {
+                roomTitle.textContent = state.roomName;
+            }
+
+            renderPlayers(players);
+
+            const host = players.find(
+                player => player.id === state.hostId
+            );
+
+            hostName.textContent = host?.username || '---';
+            roundProgress.textContent =
+                `${state.currentRound || 0} / `
+                + formatRoundLimit(state.roundLimit);
+
+            const isHost = socket.id === state.hostId;
+            startButton.hidden =
+                state.status !== 'waiting' || !isHost;
+
+            finalPanel.hidden = state.status !== 'finished';
+
+            if (state.status === 'waiting') {
+                gameHeading.textContent = 'Lobby';
+                gameStatus.textContent =
+                    'En attente du lancement de la partie.';
+                hidePrivateControls();
+                return;
+            }
+
+            if (state.status === 'playing') {
+                gameHeading.textContent = 'Partie en cours';
+                gameStatus.textContent = state.currentSingerName
+                    ? `C’est au tour de ${state.currentSingerName} de chanter.`
+                    : 'Préparation du prochain tour...';
+
+                if (socket.id !== state.currentSingerId) {
+                    hidePrivateControls();
+                }
+
+                return;
+            }
+
+            if (state.status === 'finished') {
+                gameHeading.textContent = 'Résultats';
+                gameStatus.textContent = 'La partie est terminée.';
+                hidePrivateControls();
+            }
+        }
+
+        function renderPrivateCard(card) {
+            if (
+                !currentGameState
+                || currentGameState.currentSingerId !== socket.id
+            ) {
+                return;
+            }
+
+            privateCard.hidden = false;
+            awardPanel.hidden = false;
+
+            const melody = card?.melody;
+            melodyTitle.textContent = melody
+                ? `À chanter sur l’air de : ${melody.title} - ${melody.artist}`
+                : 'Air indisponible';
+
+            lyricsOptions.replaceChildren();
+
+            const options = Array.isArray(card?.lyricsOptions)
+                ? card.lyricsOptions
+                : [];
+
+            options.forEach((lyrics, index) => {
+                const option = document.createElement('article');
+                option.className = 'lyric-option';
+
+                const title = document.createElement('strong');
+                title.textContent = `Paroles ${index + 1}`;
+
+                const text = document.createElement('p');
+                text.textContent = lyrics.text || '';
+
+                option.append(title, text);
+                lyricsOptions.appendChild(option);
+            });
+
+            awardButtons.replaceChildren();
+
+            const players = Array.isArray(currentGameState.players)
+                ? currentGameState.players
+                : [];
+
+            players
+                .filter(player => player.id !== socket.id)
+                .forEach((player) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = player.username;
+                    button.addEventListener('click', () => {
+                        awardButtons
+                            .querySelectorAll('button')
+                            .forEach(item => {
+                                item.disabled = true;
+                            });
+
+                        socket.emit('game:award-point', {
+                            roomCode,
+                            winnerId: player.id
+                        });
+                    });
+
+                    awardButtons.appendChild(button);
+                });
+        }
+
+        socket.on('connect', () => {
+            if (!username || !roomCode) {
+                showError(
+                    'Pseudo ou code de room manquant. '
+                    + 'Reviens par la page rejoindre.'
+                );
+                return;
+            }
+
             socket.emit('room:join', {
                 username,
                 roomCode
             });
-        } else {
-            showRoomError('Pseudo ou code de room manquant. Reviens par la page rejoindre.');
-        }
+        });
 
-        // afficher le code dans le HTML
-        document.getElementById('room-code')
-            .textContent = roomCode || '----';
+        startButton.addEventListener('click', () => {
+            socket.emit('game:start', { roomCode });
+        });
 
-        // bouton copier
-        const copyBtn =
-            document.getElementById('copy-room-code');
-
-        copyBtn.addEventListener('click', async () => {
-
+        copyButton.addEventListener('click', async () => {
             if (!roomCode) {
                 return;
             }
 
-            await navigator.clipboard.writeText(roomCode);
+            try {
+                await navigator.clipboard.writeText(roomCode);
+                copyButton.textContent = 'Copié !';
 
-            copyBtn.textContent = 'Copié !';
-
-            setTimeout(() => {
-                copyBtn.textContent = 'Copier le code';
-            }, 2000);
-
+                setTimeout(() => {
+                    copyButton.textContent = 'Copier le code';
+                }, 2000);
+            } catch {
+                showError('Impossible de copier le code.');
+            }
         });
 
-        // liste des joueurs
-        const playersList =
-            document.getElementById('players-list');
-
-        socket.on('room:players', (players) => {
-
-            playersList.innerHTML = '';
-
-            players.forEach((player) => {
-
-                const li = document.createElement('li');
-
-                li.textContent =
-                    `${player.username} - ${player.score} pts`;
-
-                playersList.appendChild(li);
-
-            });
-
-        });
-
-        backLink.addEventListener('click', () => {
+        leaveLink.addEventListener('click', () => {
             socket.emit('room:leave');
         });
 
-        // erreurs room
-        socket.on('room:error', (message) => {
-            showRoomError(message);
+        socket.on('room:players', (players) => {
+            if (!currentGameState && Array.isArray(players)) {
+                renderPlayers(players);
+            }
         });
 
-    </script>
+        socket.on('game:state', renderGameState);
+        socket.on('game:private-card', renderPrivateCard);
 
+        socket.on('game:finished', (result) => {
+            finalPanel.hidden = false;
+            hidePrivateControls();
+            finalRanking.replaceChildren();
+
+            if (result.message) {
+                gameStatus.textContent = result.message;
+            }
+
+            winnerMessage.textContent = result.winner
+                ? `Gagnant : ${result.winner.username} `
+                    + `avec ${result.winner.score} point(s)`
+                : 'Aucun gagnant.';
+
+            const ranking = Array.isArray(result.ranking)
+                ? result.ranking
+                : [];
+
+            ranking.forEach((player) => {
+                const item = document.createElement('li');
+                item.textContent =
+                    `${player.username} - ${player.score} point(s)`;
+                finalRanking.appendChild(item);
+            });
+        });
+
+        socket.on('room:error', showError);
+        socket.on('game:error', (error) => {
+            showError(error?.message || 'Une erreur de jeu est survenue.');
+
+            awardButtons
+                .querySelectorAll('button')
+                .forEach(button => {
+                    button.disabled = false;
+                });
+        });
+    </script>
 </body>
 
 </html>
