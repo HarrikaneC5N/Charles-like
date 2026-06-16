@@ -129,6 +129,10 @@ affichées.
 
 Le chanteur ne peut pas s'attribuer un point à lui-même.
 
+Pendant son tour, il peut également activer son microphone. Les autres
+joueurs l'entendent automatiquement avec WebRTC et ne peuvent pas activer
+leur propre micro.
+
 ## Données des cartes
 
 Les cartes sont stockées dans :

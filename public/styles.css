@@ -1192,7 +1192,8 @@ select option {
 .setting-card,
 .private-game-card,
 .award-panel,
-.final-panel {
+.final-panel,
+.voice-panel {
     padding: 1rem;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 16px;
@@ -1208,13 +1209,15 @@ select option {
 
 .private-game-card,
 .award-panel,
-.final-panel {
+.final-panel,
+.voice-panel {
     margin-top: 1rem;
 }
 
 .private-game-card h3,
 .award-panel h3,
-.final-panel h3 {
+.final-panel h3,
+.voice-panel h3 {
     margin-bottom: 1rem;
 }
 
@@ -1255,6 +1258,38 @@ select option {
 .award-buttons button:disabled {
     cursor: wait;
     opacity: 0.55;
+}
+
+.voice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.voice-actions button {
+    border: none;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    background: #6366f1;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.voice-actions #stop-voice-btn {
+    background: #b91c1c;
+}
+
+.voice-actions button:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+#remote-audio-container {
+    width: 0;
+    height: 0;
+    overflow: hidden;
 }
 
 .final-panel ol {

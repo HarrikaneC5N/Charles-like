@@ -109,6 +109,7 @@ function buildPublicGameState(room) {
         roundLimit: room.game.roundLimit,
         currentSingerId: room.game.currentSingerId,
         currentSingerName: currentSinger?.username || '',
+        voiceActiveSingerId: room.voice.activeSingerId,
         players: room.players.map((player) => ({
             id: player.id,
             username: player.username,
@@ -135,6 +136,17 @@ function sendPrivateCard(socketId, room) {
     io.to(socketId).emit('game:private-card', room.game.currentCard);
 }
 
+function stopVoice(roomCode, reason = '') {
+    const room = rooms[roomCode];
+
+    if (!room || !room.voice.activeSingerId) {
+        return;
+    }
+
+    room.voice.activeSingerId = null;
+    io.to(roomCode).emit('voice:stop', { reason });
+}
+
 function finishGame(roomCode, message = '') {
     const room = rooms[roomCode];
 
@@ -142,6 +154,7 @@ function finishGame(roomCode, message = '') {
         return;
     }
 
+    stopVoice(roomCode, 'La partie est terminée.');
     room.status = 'finished';
     room.game.status = 'finished';
     room.game.currentSingerId = null;
@@ -171,6 +184,8 @@ function startNextTurn(roomCode) {
     if (!room || room.game.status !== 'playing') {
         return;
     }
+
+    stopVoice(roomCode, 'Le tour est terminé.');
 
     if (room.players.length < 2) {
         finishGame(
@@ -351,6 +366,10 @@ io.on('connection', (socket) => {
                 currentTurnIndex: 0,
                 currentSingerId: null,
                 currentCard: null,
+            },
+
+            voice: {
+                activeSingerId: null,
             }
         };
 
@@ -546,6 +565,162 @@ io.on('connection', (socket) => {
         startNextTurn(roomCode);
     });
 
+    socket.on('voice:start', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const room = rooms[roomCode];
+
+        if (!room) {
+            socket.emit('voice:error', {
+                message: 'Room introuvable.'
+            });
+            return;
+        }
+
+        if (
+            socket.currentRoom !== roomCode
+            || !room.players.some(player => player.id === socket.id)
+        ) {
+            socket.emit('voice:error', {
+                message: 'Tu ne fais pas partie de cette room.'
+            });
+            return;
+        }
+
+        if (room.game.status !== 'playing') {
+            socket.emit('voice:error', {
+                message: 'La partie n’est pas en cours.'
+            });
+            return;
+        }
+
+        if (socket.id !== room.game.currentSingerId) {
+            socket.emit('voice:error', {
+                message: 'Seul le chanteur actuel peut activer son micro.'
+            });
+            return;
+        }
+
+        room.voice.activeSingerId = socket.id;
+        io.to(roomCode).emit('voice:start', {
+            singerId: socket.id,
+            singerName: socket.username || '',
+        });
+    });
+
+    socket.on('voice:stop', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const room = rooms[roomCode];
+
+        if (!room || room.voice.activeSingerId !== socket.id) {
+            socket.emit('voice:error', {
+                message: 'Tu ne peux pas couper ce flux vocal.'
+            });
+            return;
+        }
+
+        stopVoice(roomCode, 'Le chanteur a coupé son micro.');
+    });
+
+    socket.on('voice:offer', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const targetId = cleanText(data?.targetId, 100);
+        const room = rooms[roomCode];
+
+        if (
+            !room
+            || room.game.status !== 'playing'
+            || room.voice.activeSingerId !== socket.id
+            || socket.currentRoom !== roomCode
+        ) {
+            socket.emit('voice:error', {
+                message: 'Signal vocal refusé.'
+            });
+            return;
+        }
+
+        if (
+            targetId === socket.id
+            || !room.players.some(player => player.id === targetId)
+        ) {
+            socket.emit('voice:error', {
+                message: 'Destinataire vocal invalide.'
+            });
+            return;
+        }
+
+        io.to(targetId).emit('voice:offer', {
+            fromId: socket.id,
+            description: data?.description,
+        });
+    });
+
+    socket.on('voice:answer', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const targetId = cleanText(data?.targetId, 100);
+        const room = rooms[roomCode];
+
+        if (
+            !room
+            || room.game.status !== 'playing'
+            || socket.currentRoom !== roomCode
+            || targetId !== room.voice.activeSingerId
+            || !room.players.some(player => player.id === socket.id)
+        ) {
+            socket.emit('voice:error', {
+                message: 'Réponse vocale refusée.'
+            });
+            return;
+        }
+
+        io.to(targetId).emit('voice:answer', {
+            fromId: socket.id,
+            description: data?.description,
+        });
+    });
+
+    socket.on('voice:ice-candidate', (data) => {
+        const roomCode = cleanRoomCode(
+            data?.roomCode || socket.currentRoom
+        );
+        const targetId = cleanText(data?.targetId, 100);
+        const room = rooms[roomCode];
+
+        if (
+            !room
+            || room.game.status !== 'playing'
+            || socket.currentRoom !== roomCode
+        ) {
+            return;
+        }
+
+        const senderIsPlayer = room.players.some(
+            player => player.id === socket.id
+        );
+        const targetIsPlayer = room.players.some(
+            player => player.id === targetId
+        );
+        const signalInvolvesSinger =
+            socket.id === room.voice.activeSingerId
+            || targetId === room.voice.activeSingerId;
+
+        if (!senderIsPlayer || !targetIsPlayer || !signalInvolvesSinger) {
+            return;
+        }
+
+        io.to(targetId).emit('voice:ice-candidate', {
+            fromId: socket.id,
+            candidate: data?.candidate,
+        });
+    });
+
     socket.on('room:leave', () => {
         const roomCode = socket.currentRoom;
 
@@ -556,6 +731,10 @@ io.on('connection', (socket) => {
         const room = rooms[roomCode];
         const wasCurrentSinger =
             room.game.currentSingerId === socket.id;
+
+        if (room.voice.activeSingerId === socket.id) {
+            stopVoice(roomCode, 'Le chanteur a quitté la room.');
+        }
 
         room.players = room.players.filter(
             player => player.id !== socket.id
@@ -607,6 +786,10 @@ io.on('connection', (socket) => {
             const room = rooms[roomCode];
             const wasCurrentSinger =
                 room.game.currentSingerId === socket.id;
+
+            if (room.voice.activeSingerId === socket.id) {
+                stopVoice(roomCode, 'Le chanteur s’est déconnecté.');
+            }
 
             room.players = room.players.filter(
                 player => player.id !== socket.id

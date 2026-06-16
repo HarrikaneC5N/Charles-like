@@ -53,6 +53,30 @@
                         </div>
                     </div>
 
+                    <section id="voice-panel" class="voice-panel" hidden>
+                        <h3>Audio en direct</h3>
+                        <p id="voice-status">
+                            Le micro est inactif.
+                        </p>
+                        <div class="voice-actions">
+                            <button
+                                id="start-voice-btn"
+                                type="button"
+                                hidden
+                            >
+                                Activer le micro
+                            </button>
+                            <button
+                                id="stop-voice-btn"
+                                type="button"
+                                hidden
+                            >
+                                Couper le micro
+                            </button>
+                        </div>
+                        <div id="remote-audio-container"></div>
+                    </section>
+
                     <button
                         class="start-btn"
                         id="start-game-btn"
@@ -112,8 +136,29 @@
         const finalPanel = document.getElementById('final-panel');
         const winnerMessage = document.getElementById('winner-message');
         const finalRanking = document.getElementById('final-ranking');
+        const voicePanel = document.getElementById('voice-panel');
+        const voiceStatus = document.getElementById('voice-status');
+        const startVoiceButton =
+            document.getElementById('start-voice-btn');
+        const stopVoiceButton =
+            document.getElementById('stop-voice-btn');
+        const remoteAudioContainer =
+            document.getElementById('remote-audio-container');
 
         let currentGameState = null;
+        let localAudioStream = null;
+        let voiceActiveSingerId = null;
+        const peerConnections = new Map();
+        const pendingIceCandidates = new Map();
+        const remoteAudioElements = new Map();
+
+        const rtcConfiguration = {
+            iceServers: [
+                {
+                    urls: 'stun:stun.l.google.com:19302'
+                }
+            ]
+        };
 
         roomCodeElement.textContent = roomCode || '----';
         roomTitle.textContent = roomCode
@@ -148,7 +193,276 @@
             awardButtons.replaceChildren();
         }
 
+        function closePeerConnection(peerId) {
+            const connection = peerConnections.get(peerId);
+
+            if (connection) {
+                connection.onicecandidate = null;
+                connection.ontrack = null;
+                connection.close();
+                peerConnections.delete(peerId);
+            }
+
+            pendingIceCandidates.delete(peerId);
+
+            const audio = remoteAudioElements.get(peerId);
+
+            if (audio) {
+                audio.srcObject = null;
+                audio.remove();
+                remoteAudioElements.delete(peerId);
+            }
+        }
+
+        function cleanupVoice() {
+            if (localAudioStream) {
+                localAudioStream.getTracks().forEach(track => track.stop());
+                localAudioStream = null;
+            }
+
+            [...peerConnections.keys()].forEach(closePeerConnection);
+            remoteAudioContainer.replaceChildren();
+            remoteAudioElements.clear();
+            pendingIceCandidates.clear();
+            voiceActiveSingerId = null;
+            stopVoiceButton.hidden = true;
+        }
+
+        function updateVoiceInterface(state) {
+            const isPlaying = state.status === 'playing';
+            const isSinger = socket.id === state.currentSingerId;
+            const isBroadcasting =
+                state.voiceActiveSingerId === state.currentSingerId;
+
+            voicePanel.hidden = !isPlaying;
+            startVoiceButton.hidden =
+                !isPlaying || !isSinger || isBroadcasting;
+            stopVoiceButton.hidden =
+                !isPlaying || !isSinger || !isBroadcasting;
+
+            if (!isPlaying) {
+                voiceStatus.textContent = 'Le micro est inactif.';
+                return;
+            }
+
+            if (isSinger && isBroadcasting) {
+                voiceStatus.textContent =
+                    'Ton micro est actif. Les autres joueurs t’écoutent.';
+                return;
+            }
+
+            if (isSinger) {
+                voiceStatus.textContent =
+                    'Tu peux activer ton micro pour chanter.';
+                return;
+            }
+
+            voiceStatus.textContent = isBroadcasting
+                ? `Vous écoutez ${state.currentSingerName} chanter.`
+                : `En attente du micro de ${state.currentSingerName}.`;
+        }
+
+        function createPeerConnection(targetId) {
+            if (peerConnections.has(targetId)) {
+                return peerConnections.get(targetId);
+            }
+
+            const connection = new RTCPeerConnection(rtcConfiguration);
+            peerConnections.set(targetId, connection);
+
+            connection.onicecandidate = (event) => {
+                if (!event.candidate) {
+                    return;
+                }
+
+                socket.emit('voice:ice-candidate', {
+                    roomCode,
+                    targetId,
+                    candidate: event.candidate
+                });
+            };
+
+            connection.ontrack = (event) => {
+                let audio = remoteAudioElements.get(targetId);
+
+                if (!audio) {
+                    audio = document.createElement('audio');
+                    audio.autoplay = true;
+                    audio.playsInline = true;
+                    remoteAudioElements.set(targetId, audio);
+                    remoteAudioContainer.appendChild(audio);
+                }
+
+                audio.srcObject = event.streams[0];
+                audio.play().catch(() => {
+                    voiceStatus.textContent =
+                        'Le navigateur a bloqué la lecture automatique. '
+                        + 'Clique sur la page puis réessaie.';
+                });
+            };
+
+            connection.onconnectionstatechange = () => {
+                if (
+                    connection.connectionState === 'failed'
+                    || connection.connectionState === 'closed'
+                ) {
+                    closePeerConnection(targetId);
+                }
+            };
+
+            if (localAudioStream) {
+                localAudioStream.getTracks().forEach((track) => {
+                    connection.addTrack(track, localAudioStream);
+                });
+            }
+
+            return connection;
+        }
+
+        async function applyPendingIceCandidates(peerId, connection) {
+            const candidates = pendingIceCandidates.get(peerId) || [];
+
+            for (const candidate of candidates) {
+                await connection.addIceCandidate(candidate);
+            }
+
+            pendingIceCandidates.delete(peerId);
+        }
+
+        async function createVoiceOffer(targetId) {
+            const connection = createPeerConnection(targetId);
+            const offer = await connection.createOffer();
+            await connection.setLocalDescription(offer);
+
+            socket.emit('voice:offer', {
+                roomCode,
+                targetId,
+                description: connection.localDescription
+            });
+        }
+
+        async function connectSingerToListeners() {
+            if (
+                !localAudioStream
+                || !currentGameState
+                || socket.id !== currentGameState.currentSingerId
+            ) {
+                return;
+            }
+
+            const listeners = currentGameState.players.filter(
+                player => player.id !== socket.id
+            );
+            const listenerIds = new Set(
+                listeners.map(listener => listener.id)
+            );
+
+            [...peerConnections.keys()]
+                .filter(peerId => !listenerIds.has(peerId))
+                .forEach(closePeerConnection);
+
+            for (const listener of listeners) {
+                if (!peerConnections.has(listener.id)) {
+                    await createVoiceOffer(listener.id);
+                }
+            }
+        }
+
+        async function startVoiceBroadcast() {
+            if (
+                !currentGameState
+                || currentGameState.status !== 'playing'
+                || socket.id !== currentGameState.currentSingerId
+            ) {
+                showError('Seul le chanteur actuel peut activer son micro.');
+                return;
+            }
+
+            if (!navigator.mediaDevices?.getUserMedia) {
+                showError(
+                    'Le micro nécessite localhost ou une connexion HTTPS.'
+                );
+                return;
+            }
+
+            startVoiceButton.disabled = true;
+
+            try {
+                localAudioStream =
+                    await navigator.mediaDevices.getUserMedia({
+                        audio: true
+                    });
+
+                socket.emit('voice:start', { roomCode });
+            } catch {
+                showError(
+                    'Impossible d’accéder au micro. Vérifie son autorisation.'
+                );
+            } finally {
+                startVoiceButton.disabled = false;
+            }
+        }
+
+        function stopVoiceBroadcast() {
+            socket.emit('voice:stop', { roomCode });
+            cleanupVoice();
+
+            if (currentGameState) {
+                currentGameState.voiceActiveSingerId = null;
+                updateVoiceInterface(currentGameState);
+            }
+        }
+
+        async function handleVoiceOffer(data) {
+            if (!data?.fromId || !data?.description) {
+                return;
+            }
+
+            const connection = createPeerConnection(data.fromId);
+            await connection.setRemoteDescription(data.description);
+            await applyPendingIceCandidates(data.fromId, connection);
+
+            const answer = await connection.createAnswer();
+            await connection.setLocalDescription(answer);
+
+            socket.emit('voice:answer', {
+                roomCode,
+                targetId: data.fromId,
+                description: connection.localDescription
+            });
+        }
+
+        async function handleVoiceAnswer(data) {
+            const connection = peerConnections.get(data?.fromId);
+
+            if (!connection || !data?.description) {
+                return;
+            }
+
+            await connection.setRemoteDescription(data.description);
+            await applyPendingIceCandidates(data.fromId, connection);
+        }
+
+        async function handleVoiceIceCandidate(data) {
+            if (!data?.fromId || !data?.candidate) {
+                return;
+            }
+
+            const connection = peerConnections.get(data.fromId);
+
+            if (connection?.remoteDescription) {
+                await connection.addIceCandidate(data.candidate);
+                return;
+            }
+
+            const candidates =
+                pendingIceCandidates.get(data.fromId) || [];
+            candidates.push(data.candidate);
+            pendingIceCandidates.set(data.fromId, candidates);
+        }
+
         function renderGameState(state) {
+            const previousSingerId = currentGameState?.currentSingerId;
             currentGameState = state;
             gameStatus.style.color = '';
             const players = Array.isArray(state.players)
@@ -175,6 +489,25 @@
                 state.status !== 'waiting' || !isHost;
 
             finalPanel.hidden = state.status !== 'finished';
+            voiceActiveSingerId = state.voiceActiveSingerId || null;
+
+            if (
+                previousSingerId
+                && previousSingerId !== state.currentSingerId
+            ) {
+                cleanupVoice();
+            }
+
+            updateVoiceInterface(state);
+
+            if (
+                state.voiceActiveSingerId === socket.id
+                && localAudioStream
+            ) {
+                connectSingerToListeners().catch(() => {
+                    showError('Impossible de connecter un auditeur.');
+                });
+            }
 
             if (state.status === 'waiting') {
                 gameHeading.textContent = 'Lobby';
@@ -201,6 +534,7 @@
                 gameHeading.textContent = 'Résultats';
                 gameStatus.textContent = 'La partie est terminée.';
                 hidePrivateControls();
+                cleanupVoice();
             }
         }
 
@@ -288,6 +622,9 @@
             socket.emit('game:start', { roomCode });
         });
 
+        startVoiceButton.addEventListener('click', startVoiceBroadcast);
+        stopVoiceButton.addEventListener('click', stopVoiceBroadcast);
+
         copyButton.addEventListener('click', async () => {
             if (!roomCode) {
                 return;
@@ -306,6 +643,11 @@
         });
 
         leaveLink.addEventListener('click', () => {
+            if (voiceActiveSingerId === socket.id) {
+                socket.emit('voice:stop', { roomCode });
+            }
+
+            cleanupVoice();
             socket.emit('room:leave');
         });
 
@@ -318,7 +660,52 @@
         socket.on('game:state', renderGameState);
         socket.on('game:private-card', renderPrivateCard);
 
+        socket.on('voice:start', (data) => {
+            voiceActiveSingerId = data?.singerId || null;
+
+            if (currentGameState) {
+                currentGameState.voiceActiveSingerId =
+                    voiceActiveSingerId;
+                updateVoiceInterface(currentGameState);
+            }
+
+            if (data?.singerId === socket.id) {
+                connectSingerToListeners().catch(() => {
+                    showError('Impossible de démarrer le flux vocal.');
+                    stopVoiceBroadcast();
+                });
+            }
+        });
+
+        socket.on('voice:stop', () => {
+            cleanupVoice();
+
+            if (currentGameState) {
+                currentGameState.voiceActiveSingerId = null;
+                updateVoiceInterface(currentGameState);
+            }
+        });
+
+        socket.on('voice:offer', (data) => {
+            handleVoiceOffer(data).catch(() => {
+                showError('Impossible de recevoir le flux vocal.');
+            });
+        });
+
+        socket.on('voice:answer', (data) => {
+            handleVoiceAnswer(data).catch(() => {
+                showError('Impossible de finaliser la connexion vocale.');
+            });
+        });
+
+        socket.on('voice:ice-candidate', (data) => {
+            handleVoiceIceCandidate(data).catch(() => {
+                showError('Erreur pendant la connexion vocale.');
+            });
+        });
+
         socket.on('game:finished', (result) => {
+            cleanupVoice();
             finalPanel.hidden = false;
             hidePrivateControls();
             finalRanking.replaceChildren();
@@ -345,6 +732,19 @@
         });
 
         socket.on('room:error', showError);
+        socket.on('voice:error', (error) => {
+            if (voiceActiveSingerId === socket.id) {
+                socket.emit('voice:stop', { roomCode });
+            }
+
+            cleanupVoice();
+            showError(error?.message || 'Une erreur vocale est survenue.');
+
+            if (currentGameState) {
+                currentGameState.voiceActiveSingerId = null;
+                updateVoiceInterface(currentGameState);
+            }
+        });
         socket.on('game:error', (error) => {
             showError(error?.message || 'Une erreur de jeu est survenue.');
 
@@ -353,6 +753,14 @@
                 .forEach(button => {
                     button.disabled = false;
                 });
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (voiceActiveSingerId === socket.id) {
+                socket.emit('voice:stop', { roomCode });
+            }
+
+            cleanupVoice();
         });
     </script>
 </body>
