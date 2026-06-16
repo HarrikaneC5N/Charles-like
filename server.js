@@ -232,8 +232,8 @@ function startNextTurn(roomCode) {
     room.game.currentRound += 1;
     room.game.currentSingerId = singerId;
     room.game.currentCard = {
-        melody: getRandomItem(gameCards.songTitles),
-        lyricsOptions: getRandomItems(gameCards.lyricsCards, 3),
+        lyricsCard: getRandomItem(gameCards.lyricsCards),
+        melodyOptions: getRandomItems(gameCards.songTitles, 3),
     };
 
     sendGameState(roomCode);

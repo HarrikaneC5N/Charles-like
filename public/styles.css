@@ -1221,21 +1221,28 @@ select option {
     margin-bottom: 1rem;
 }
 
-.lyrics-options {
+.lyrics-options,
+.melody-options {
     display: grid;
     gap: 0.75rem;
     margin-top: 1rem;
 }
 
-.lyric-option {
+.lyric-option,
+.melody-option {
     padding: 1rem;
     border-radius: 12px;
     background: rgba(255, 255, 255, 0.06);
 }
 
-.lyric-option p {
+.lyric-option p,
+.melody-option p {
     margin-top: 0.5rem;
     color: #dbe4f0;
+.private-game-card h4 {
+    margin-top: 1rem;
+    color: #e5e7eb;
+}
     line-height: 1.5;
 }
 

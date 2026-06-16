@@ -5,7 +5,7 @@ Socket.IO et du JavaScript natif.
 
 Un joueur crée une partie et devient le host. Les autres joueurs peuvent
 rejoindre la room avec son code. Pendant chaque manche, un chanteur reçoit
-une carte secrète contenant un air connu et trois propositions de paroles.
+une carte secrète contenant une parole et trois propositions d'airs connus.
 Il chante hors de l'application, puis attribue le point au joueur qui a
 trouvé la bonne réponse.
 
@@ -123,8 +123,8 @@ affichées.
 3. Le serveur mélange l'ordre de passage des joueurs.
 4. À chaque manche, un chanteur est sélectionné.
 5. Seul ce chanteur reçoit une carte secrète :
-   - un titre et son artiste ;
-   - trois propositions de paroles.
+   - une carte de paroles ;
+   - trois titres différents avec leurs artistes.
 6. Les autres joueurs voient uniquement le nom du chanteur actuel.
 7. Après avoir chanté, le chanteur attribue le point à un autre joueur.
 8. Le serveur ajoute le point et démarre la manche suivante.
@@ -232,4 +232,3 @@ live_chat_try/
 8. Attribuer un point à l'autre joueur.
 9. Vérifier la mise à jour du score et le changement de chanteur.
 10. Continuer jusqu'à l'affichage du classement final.
-

@@ -88,8 +88,13 @@
 
                     <section id="private-card" class="private-game-card" hidden>
                         <h3>Ta carte secrète</h3>
-                        <p id="melody-title"></p>
-                        <div id="lyrics-options" class="lyrics-options"></div>
+                        <h4>Paroles à chanter</h4>
+                        <div id="lyrics-card" class="lyric-option"></div>
+                        <h4>Choisis un air parmi ces 3 musiques</h4>
+                        <div
+                            id="melody-options"
+                            class="melody-options"
+                        ></div>
                     </section>
 
                     <section id="award-panel" class="award-panel" hidden>
@@ -135,8 +140,8 @@
         const hostName = document.getElementById('host-name');
         const startButton = document.getElementById('start-game-btn');
         const privateCard = document.getElementById('private-card');
-        const melodyTitle = document.getElementById('melody-title');
-        const lyricsOptions = document.getElementById('lyrics-options');
+        const lyricsCard = document.getElementById('lyrics-card');
+        const melodyOptions = document.getElementById('melody-options');
         const awardPanel = document.getElementById('award-panel');
         const awardButtons = document.getElementById('award-buttons');
         const finalPanel = document.getElementById('final-panel');
@@ -194,8 +199,8 @@
         function hidePrivateControls() {
             privateCard.hidden = true;
             awardPanel.hidden = true;
-            melodyTitle.textContent = '';
-            lyricsOptions.replaceChildren();
+            lyricsCard.replaceChildren();
+            melodyOptions.replaceChildren();
             awardButtons.replaceChildren();
         }
 
@@ -555,29 +560,32 @@
             privateCard.hidden = false;
             awardPanel.hidden = false;
 
-            const melody = card?.melody;
-            melodyTitle.textContent = melody
-                ? `À chanter sur l’air de : ${melody.title} - ${melody.artist}`
-                : 'Air indisponible';
+            lyricsCard.replaceChildren();
+            melodyOptions.replaceChildren();
 
-            lyricsOptions.replaceChildren();
+            const lyrics = card?.lyricsCard;
+            const lyricsText = document.createElement('p');
+            lyricsText.textContent =
+                lyrics?.text || 'Paroles indisponibles';
+            lyricsCard.appendChild(lyricsText);
 
-            const options = Array.isArray(card?.lyricsOptions)
-                ? card.lyricsOptions
+            const options = Array.isArray(card?.melodyOptions)
+                ? card.melodyOptions
                 : [];
 
-            options.forEach((lyrics, index) => {
+            options.forEach((melody, index) => {
                 const option = document.createElement('article');
-                option.className = 'lyric-option';
+                option.className = 'melody-option';
 
                 const title = document.createElement('strong');
-                title.textContent = `Paroles ${index + 1}`;
+                title.textContent =
+                    `${index + 1}. ${melody.title || 'Titre inconnu'}`;
 
-                const text = document.createElement('p');
-                text.textContent = lyrics.text || '';
+                const artist = document.createElement('p');
+                artist.textContent = melody.artist || 'Artiste inconnu';
 
-                option.append(title, text);
-                lyricsOptions.appendChild(option);
+                option.append(title, artist);
+                melodyOptions.appendChild(option);
             });
 
             awardButtons.replaceChildren();
