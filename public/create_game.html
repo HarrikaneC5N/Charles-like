@@ -109,6 +109,12 @@
         const roundLimitSelect = document.getElementById('round-limit');
         const publicRoomCheckbox = document.getElementById('public-room');
         const submitButton = document.querySelector('.create-btn');
+        let playerToken = sessionStorage.getItem('playerToken');
+
+        if (!playerToken) {
+            playerToken = crypto.randomUUID();
+            sessionStorage.setItem('playerToken', playerToken);
+        }
 
         const errorMessage = document.createElement('p');
         errorMessage.style.color = '#fecaca';
@@ -144,6 +150,7 @@
 
             socket.emit('room:create', {
                 username,
+                playerToken,
                 roomName,
                 roundLimit: roundLimit,
                 isPublic: publicRoomCheckbox.checked

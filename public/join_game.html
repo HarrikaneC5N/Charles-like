@@ -63,6 +63,12 @@
         const submitButton = document.querySelector('.join-btn');
         const params = new URLSearchParams(window.location.search);
         const codeFromUrl = (params.get('code') || '').trim().toUpperCase();
+        let playerToken = sessionStorage.getItem('playerToken');
+
+        if (!playerToken) {
+            playerToken = crypto.randomUUID();
+            sessionStorage.setItem('playerToken', playerToken);
+        }
 
         if (codeFromUrl) {
             roomCodeInput.value = codeFromUrl;
@@ -97,6 +103,7 @@
 
             socket.emit('room:join', {
                 username,
+                playerToken,
                 roomCode
             });
         });

@@ -63,6 +63,10 @@ function cleanRoomCode(value) {
     return cleanText(value, 4).toUpperCase();
 }
 
+function normalizeUsername(value) {
+    return cleanText(value, 24).toLocaleLowerCase('fr');
+}
+
 function sendRoomPlayers(roomCode) {
     if (!rooms[roomCode]) {
         return;
@@ -313,12 +317,18 @@ io.on('connection', (socket) => {
 
     socket.on('room:create', (data) => {
         const username = cleanText(data?.username, 24);
+        const playerToken = cleanText(data?.playerToken, 100);
         const roomName = cleanText(data?.roomName, 40) || 'Blind Test Room';
         const roundLimit = String(data?.roundLimit || '10');
         const isPublic = Boolean(data?.isPublic);
 
         if (!username) {
             socket.emit('room:error', 'Pseudo obligatoire');
+            return;
+        }
+
+        if (!playerToken) {
+            socket.emit('room:error', 'Identifiant joueur manquant');
             return;
         }
 
@@ -353,6 +363,7 @@ io.on('connection', (socket) => {
             players: [
                 {
                     id: socket.id,
+                    playerToken,
                     username,
                     score: 0,
                 }
@@ -380,11 +391,17 @@ io.on('connection', (socket) => {
 
     socket.on('room:join', (data) => {
         const username = cleanText(data?.username, 24);
+        const playerToken = cleanText(data?.playerToken, 100);
         const roomCode = cleanRoomCode(data?.roomCode);
         const fromPublicList = data?.fromPublicList === true;
 
         if (!username) {
             socket.emit('room:error', 'Pseudo obligatoire');
+            return;
+        }
+
+        if (!playerToken) {
+            socket.emit('room:error', 'Identifiant joueur manquant');
             return;
         }
 
@@ -395,6 +412,25 @@ io.on('connection', (socket) => {
 
         if (!rooms[roomCode]) {
             socket.emit('room:error', 'Room introuvable');
+            return;
+        }
+
+        const room = rooms[roomCode];
+        const normalizedUsername = normalizeUsername(username);
+        const existingPlayer = room.players.find(
+            player => player.playerToken === playerToken
+        );
+        const usernameAlreadyUsed = room.players.some(
+            player =>
+                player.playerToken !== playerToken
+                && normalizeUsername(player.username) === normalizedUsername
+        );
+
+        if (usernameAlreadyUsed) {
+            socket.emit(
+                'room:error',
+                'Ce pseudo est déjà utilisé dans cette partie.'
+            );
             return;
         }
 
@@ -422,23 +458,53 @@ io.on('connection', (socket) => {
         socket.currentRoom = roomCode;
 
         if (
-            !rooms[roomCode].hostId
+            !room.hostId
             && (
-                rooms[roomCode].hostUsername === username
-                || rooms[roomCode].players.length === 0
+                room.hostUsername === username
+                || room.players.length === 0
             )
         ) {
-            rooms[roomCode].hostId = socket.id;
-            rooms[roomCode].hostUsername = username;
+            room.hostId = socket.id;
+            room.hostUsername = username;
         }
 
-        const alreadyInRoom = rooms[roomCode].players.some(
-            player => player.id === socket.id
-        );
+        if (existingPlayer) {
+            const previousSocketId = existingPlayer.id;
 
-        if (!alreadyInRoom) {
-            rooms[roomCode].players.push({
+            existingPlayer.id = socket.id;
+            existingPlayer.username = username;
+
+            if (room.hostId === previousSocketId) {
+                room.hostId = socket.id;
+            }
+
+            room.game.turnOrder = room.game.turnOrder.map(
+                playerId =>
+                    playerId === previousSocketId ? socket.id : playerId
+            );
+
+            if (room.game.currentSingerId === previousSocketId) {
+                room.game.currentSingerId = socket.id;
+            }
+
+            if (room.voice.activeSingerId === previousSocketId) {
+                stopVoice(
+                    roomCode,
+                    'Le chanteur a changé de connexion.'
+                );
+            }
+
+            const previousSocket = io.sockets.sockets.get(previousSocketId);
+
+            if (previousSocket && previousSocketId !== socket.id) {
+                previousSocket.currentRoom = null;
+                previousSocket.leave(roomCode);
+                previousSocket.disconnect(true);
+            }
+        } else {
+            room.players.push({
                 id: socket.id,
+                playerToken,
                 username,
                 score: 0,
             });
@@ -449,10 +515,10 @@ io.on('connection', (socket) => {
         sendGameState(roomCode);
 
         if (
-            rooms[roomCode].game.currentSingerId === socket.id
-            && rooms[roomCode].game.currentCard
+            room.game.currentSingerId === socket.id
+            && room.game.currentCard
         ) {
-            sendPrivateCard(socket.id, rooms[roomCode]);
+            sendPrivateCard(socket.id, room);
         }
 
         notifyPublicRoomsUpdated();

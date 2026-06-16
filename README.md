@@ -101,6 +101,9 @@ Un joueur peut :
 Le pseudo est conservé dans `localStorage` pour simplifier les prochaines
 connexions.
 
+Dans une même room, deux joueurs ne peuvent pas utiliser le même pseudo.
+La comparaison ignore les majuscules et les espaces placés autour du pseudo.
+
 ### Liste des parties publiques
 
 La liste affiche uniquement les rooms :

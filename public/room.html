@@ -117,6 +117,12 @@
         const params = new URLSearchParams(window.location.search);
         const roomCode = (params.get('code') || '').trim().toUpperCase();
         const username = (localStorage.getItem('username') || '').trim();
+        let playerToken = sessionStorage.getItem('playerToken');
+
+        if (!playerToken) {
+            playerToken = crypto.randomUUID();
+            sessionStorage.setItem('playerToken', playerToken);
+        }
 
         const roomTitle = document.getElementById('room-title');
         const roomCodeElement = document.getElementById('room-code');
@@ -614,6 +620,7 @@
 
             socket.emit('room:join', {
                 username,
+                playerToken,
                 roomCode
             });
         });
