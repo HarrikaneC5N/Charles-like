@@ -1,18 +1,22 @@
 import express from 'express';
-import { createServer } from 'node:http';
+import { createServer } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Server } from 'socket.io';
 
 const app = express();
-const server = createServer(app);
-const io = new Server(server);
 const rooms = {};
 const emptyRoomTimers = {};
 const port = Number(process.env.PORT) || 3000;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const httpsOptions = {
+    key: readFileSync(join(__dirname, 'certs', 'server.key')),
+    cert: readFileSync(join(__dirname, 'certs', 'server.crt')),
+};
+const server = createServer(httpsOptions, app);
+const io = new Server(server);
 const allowedRoundLimits = ['10', '15', '20', '25', 'infinite'];
 const gameCards = JSON.parse(
     readFileSync(join(__dirname, 'data', 'game-cards.json'), 'utf8')
@@ -650,5 +654,5 @@ io.on('connection', (socket) => {
 });
 
 server.listen(port, () => {
-    console.log(`server running at http://localhost:${port}`);
+    console.log(`server running at https://localhost:${port}`);
 });

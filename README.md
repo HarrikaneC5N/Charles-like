@@ -29,7 +29,7 @@ node server.js
 L'application est ensuite disponible sur :
 
 ```text
-http://localhost:3000
+https://localhost:3000
 ```
 
 Le port peut être changé avec la variable d'environnement `PORT` :
@@ -38,6 +38,37 @@ Le port peut être changé avec la variable d'environnement `PORT` :
 $env:PORT=3100
 node server.js
 ```
+
+## HTTPS et test sur téléphone
+
+Le microphone du navigateur fonctionne uniquement sur `localhost` ou via
+HTTPS. Le serveur utilise donc les certificats présents dans `certs/`.
+
+Pour générer les certificats locaux :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\generate-https-certs.ps1
+```
+
+Le certificat généré accepte :
+
+- `https://localhost:3000` sur le PC ;
+- `https://192.168.1.92:3000` depuis le réseau local.
+
+Si l'adresse IP du PC change :
+
+```powershell
+powershell -ExecutionPolicy Bypass `
+    -File .\scripts\generate-https-certs.ps1 `
+    -LocalIp 192.168.1.50
+```
+
+Pour que le téléphone accepte réellement le micro, transférer
+`certs/local-ca.crt` sur celui-ci et l'installer comme autorité de
+certification de confiance. Sur iOS, il faut ensuite activer explicitement
+la confiance complète dans les réglages des certificats.
+
+Ne jamais partager ou committer les fichiers `.key`.
 
 Les dépendances sont déjà déclarées dans `package.json`. Si le dossier
 `node_modules` n'existe pas sur une nouvelle copie du projet :
